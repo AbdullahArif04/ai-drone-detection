@@ -4,8 +4,7 @@ A small U-Net finds drones in 11 x 61 range-Doppler maps. It is trained on simul
 (RDRD, Universidad Politecnica de Madrid, CC BY 4.0), and compared with the classical CA-CFAR detector. A Kalman tracker then follows a drone over time.
 A browser demo runs both detectors side by side. Full explanation, results and code description: **[AII452_Final_Report.pdf](AII452_Final_Report.pdf)**.
 
-**Team:** Abdullah Arif (data, simulator, detectors, evaluation, demo), Marwa Mursi (Kalman tracker), Jasim Aboulabdeh and Qasim Mohammad
-(first, simulated-FM version of the project; see the report).
+**Team:** Abdullah Arif (data, simulator, detectors, evaluation, demo), Marwa Mursi (Kalman tracker), Jasim Aboulabdeh (first U-Net and CFAR baseline), Qasim Mohammad (first signal simulator).
 
 **Result in one line** (detection rate at 1 false alarm per 1,000 cells, real test recordings): CFAR 83%, AI 89% in normal conditions;
 with a strong ground-clutter recording included, CFAR 2% and the AI (simulation + fine-tuning) 80%.
