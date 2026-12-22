@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+AI_Application/data/sim_drone.npz
+AI_Application/data/rdrd.zip

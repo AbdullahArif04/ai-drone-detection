@@ -1,0 +1,6 @@
+# Python packages for the AI application. Install: pip install -r requirements.txt
+numpy
+scipy
+matplotlib
+pytest
+# Jasim only (model training; Colab already has it): torch

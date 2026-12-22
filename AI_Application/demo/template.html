@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finding drones in radar maps: CFAR vs our AI</title>
+<style>
+  :root { --ink:#101c2c; --paper:#eef1f5; --line:#c8d0db; --mute:#566275; --cfar:#e8871a; --cfar-dk:#b86508; --ai:#0e9f6e; --ai-dk:#0a7a54; --truth:#35d07f; --alarm:#ff3b30; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 "Segoe UI",system-ui,sans-serif; color:var(--ink); background:var(--paper); font-variant-numeric:tabular-nums; }
+  header { background:var(--ink); color:#fff; padding:14px 32px 12px; display:flex; align-items:center; justify-content:space-between; gap:20px; border-bottom:5px solid; border-image:linear-gradient(90deg,var(--cfar) 50%,var(--ai) 50%) 1; }
+  header nav a { color:#dbe3ee; margin-left:8px; font-size:14px; text-decoration:none; padding:6px 16px; border:1px solid #3a4b63; border-radius:20px; } header nav a:hover { color:#fff; background:#25354b; }
+  html { scroll-behavior:smooth; scroll-padding-top:150px; }
+  .seg { display:inline-flex; } .seg button { border-radius:0; margin-left:-1px; } .seg button.sel { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .trk { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; } @media (max-width:1150px) { .trk { grid-template-columns:1fr; } }
+  .kpis { display:flex; flex-wrap:wrap; gap:8px 26px; margin:10px 0 0; } .kpi b { font-size:20px; display:block; line-height:1.1; } .kpi span { font-size:12.5px; color:var(--mute); }
+  .trkblue { color:#257de0; font-weight:700; }
+  header h1 { margin:0; font-size:26px; font-weight:600; letter-spacing:.2px; }
+  main { max-width:1700px; margin:0 auto; padding:16px 24px 60px; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:8px; box-shadow:0 1px 3px rgba(16,28,44,.07); padding:16px 20px; margin-bottom:16px; }
+  .panel h2 { margin:0 0 4px; font-size:19px; font-weight:600; } .panel h3 { margin:0 0 4px; font-size:15px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; }
+  select, button, .file { font:inherit; font-size:14px; padding:6px 14px; border:1px solid #aab4c2; border-radius:6px; background:#fff; color:var(--ink); cursor:pointer; }
+  button:hover, .file:hover { background:#f1f4f8; } button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:var(--ink); color:#fff; border-color:var(--ink); font-weight:600; padding:8px 22px; font-size:15px; } button.primary:hover { background:#25354b; }
+  .file input { display:none; } .muted { color:var(--mute); } .small { font-size:13px; }
+  .bar-top { position:sticky; top:0; z-index:5; border-top:4px solid var(--ink); }
+  .scn-row { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; width:100%; margin-bottom:10px; }
+  button.scn { text-align:left; padding:10px 14px; font-weight:600; font-size:15px; border:2px solid #cfd6e0; border-radius:8px; }
+  button.scn small { display:block; font-weight:400; color:var(--mute); font-size:12.5px; margin-top:1px; }
+  button.scn.sel { background:var(--ink); border-color:var(--ink); color:#fff; } button.scn.sel small { color:#b9c4d4; }
+  canvas { max-width:100%; display:block; background:#0a1018; border-radius:4px; }
+  .facts { display:flex; flex-wrap:wrap; gap:10px 14px; } .fact { background:#f3f5f8; border-radius:8px; padding:8px 16px; min-width:150px; } .fact b { display:block; font-size:21px; line-height:1.2; } .fact span { font-size:12.5px; color:var(--mute); } .fact.hl { background:#e6f6ef; } .fact.hl.c { background:#fdf0dd; }
+  .score { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; } .score .fact { text-align:center; padding:12px 16px; } .score .fact b { font-size:26px; } @media (max-width:900px) { .score { grid-template-columns:1fr; } }
+  .tag { display:inline-block; padding:1px 10px; border-radius:12px; color:#fff; font-size:13px; font-weight:700; letter-spacing:.3px; }
+  .tag.cfar { background:var(--cfar); } .tag.ai { background:var(--ai); }
+  .duo { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; } @media (max-width:1150px) { .duo { grid-template-columns:1fr; } }
+  .duo .panel { margin-bottom:0; } .p-cfar { border-top:5px solid var(--cfar); } .p-ai { border-top:5px solid var(--ai); }
+  .p-cfar h2 { color:var(--cfar-dk); } .p-ai h2 { color:var(--ai-dk); }
+  .explain { background:#f3f5f8; border-left:3px solid var(--cfar); padding:6px 12px; margin:10px 0 8px; min-height:44px; font-size:14px; border-radius:0 6px 6px 0; }
+  .explain b.yes { color:#c4281c; } .explain b.no { color:#4a5563; }
+  .ctrl { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:6px; } .ctrl input[type=range] { width:140px; }
+  .stage { margin-top:10px; opacity:.28; transition:opacity .3s; border-left:3px solid transparent; padding-left:8px; }
+  .stage.on { opacity:1; } .stage.now { border-left-color:var(--ai); } .stage:not(.on) canvas { display:none; }
+  .stage .sh { font-size:13.5px; margin-bottom:3px; } .stage .sh b { margin-right:6px; }
+  .legend span { display:inline-flex; align-items:center; gap:5px; margin-right:14px; font-size:13px; }
+  .dot { width:11px; height:11px; border-radius:50%; display:inline-block; } .ring { width:11px; height:11px; border-radius:50%; border:2px solid; display:inline-block; }
+  table { border-collapse:collapse; width:100%; font-size:14px; } th, td { border-bottom:1px solid #e3e8ee; padding:5px 8px; text-align:left; } th { color:var(--mute); font-weight:600; }
+  .rule { margin-top:16px; padding:10px 14px; background:#fdf3e4; border-left:3px solid var(--cfar); font-size:14px; } .rule ol { margin:6px 0; padding-left:20px; } .rule li { margin:3px 0; }
+  .res table { margin-top:10px; } .res td:last-child { text-align:right; font-size:16px; }
+  .verdict { font-size:16px; margin:0; padding-left:20px; } .verdict li { margin:4px 0; }
+  .vbox { border-left:5px solid var(--ink); }
+  .barwrap { display:grid; grid-template-columns:48px 300px 56px; align-items:center; gap:8px; margin:3px 0; } .barwrap .tag { text-align:center; }
+  .track { height:16px; background:#e9edf2; border-radius:2px; overflow:hidden; } .bar { height:100%; display:block; }
+  #story h2 { display:none; } #story { padding:12px 20px; }
+  .ok { color:var(--ai-dk); font-weight:700; } .bad { color:#c4281c; font-weight:700; }
+  #errors { color:#b00020; white-space:pre-wrap; font-size:13px; }
+</style></head>
+<body>
+<header><h1>Drone detection in radar maps</h1><nav><a href="#detect">Detect</a><a href="#track">Track</a></nav></header>
+<main>
+<div id="errors"></div>
+<span id="detect"></span>
+
+<section class="panel bar-top">
+  <div class="scn-row" id="scnRow"></div>
+  <div class="row">
+    <label>More maps: <select id="sample"></select></label>
+    <button id="rand">Random real test map</button>
+    <label class="file">Upload a map image <input id="upload" type="file" accept="image/*"></label>
+    <button id="save">Save map as image</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <b>Threshold:</b>
+    <label><input type="radio" name="cal" value="normal" checked> normal recordings</label>
+    <label><input type="radio" name="cal" value="all"> all recordings</label>
+    <button id="run" class="primary" style="margin-left:auto">Run both detectors</button>
+  </div>
+</section>
+
+<section class="panel">
+  <h2 id="mapTitle">The radar map</h2>
+  <canvas id="cvIn" style="margin-top:6px"></canvas>
+  <div class="legend" style="margin-top:6px"><span><i class="ring" style="border-color:var(--truth)"></i> real drone</span>
+    </div>
+</section>
+
+<section class="panel" id="story" style="display:none">
+  <h2 id="storyTitle"></h2>
+  <div id="storyBody" class="facts"></div>
+  <div class="ctrl"><button id="erase" style="display:none">Erase the ground-echo stripe</button><button id="restore" style="display:none">Put the stripe back</button></div>
+</section>
+
+<div class="duo">
+  <section class="panel p-cfar" id="cfarCard">
+    <h2><span class="tag cfar">CFAR</span> classical detector</h2>
+    <canvas id="cvCfar" style="margin-top:8px"></canvas>
+    <div class="explain" id="cfarText">Press Run both detectors. Click any pixel to see its check.</div>
+    <div class="ctrl">
+      <button id="cPlay">Pause</button><button id="cStep">Step</button><button id="cFinish">Finish</button><button id="cRestart">Restart</button>
+      <label class="small">speed <input id="cSpeed" type="range" min="0" max="100" value="62"></label>
+    </div>
+    <div class="legend small" style="margin-top:6px"><span><i class="dot" style="background:#ffe600"></i>pixel being checked</span>
+      <span><i class="dot" style="background:rgba(0,200,255,.55)"></i>surroundings</span>
+      <span><i class="dot" style="background:#ff7b72"></i>guard box (ignored)</span><span><i class="ring" style="border-color:var(--alarm)"></i>flagged</span></div>
+    <div class="res" id="cfarRes"></div>
+  </section>
+
+  <section class="panel p-ai" id="aiCard">
+    <h2><span class="tag ai">AI</span> U-Net detector</h2>
+    <div id="stages"></div>
+    <div class="ctrl"><button id="aReplay">Replay</button><button id="aFinish">Skip to the end</button></div>
+    <div class="res" id="aiRes"></div>
+  </section>
+</div>
+
+<section class="panel" id="resultCard">
+  <div class="score" id="verdict"></div>
+</section>
+
+<section class="panel">
+  <h2>Comparison over many maps</h2>
+  <div id="bench" style="margin-top:8px"></div>
+  <div class="row" style="margin-top:10px"><button id="live">Run live check on 80 maps in this page</button><span class="muted small" id="liveText"></span></div>
+</section>
+
+<section class="panel" id="track">
+  <h2>Tracking a drone over time</h2>
+  <div class="row" style="margin:12px 0 4px">
+    <b>Signal:</b><span class="seg" id="tSnr"><button data-v="15" class="sel">15 dB (clear)</button><button data-v="12">12 dB</button><button data-v="10">10 dB (weak)</button></span>
+    <span class="seg" style="margin-left:14px"><button id="tPlay" class="primary">Play</button><button id="tRestart">Restart</button><button id="tFinish">Finish</button></span>
+    <label class="small">speed <select id="tSpeed"><option value="1">real time (5 maps/s)</option><option value="3" selected>3x</option><option value="10">10x</option></select></label>
+  </div>
+  <div class="duo" style="margin-top:12px">
+    <section class="panel p-cfar" style="padding-top:10px">
+      <h3><span class="tag cfar">CFAR</span> detector points &rarr; tracker</h3>
+      <canvas id="cvTrkMap_cfar"></canvas>
+      <div class="legend small" style="margin-top:6px"><span><i class="ring" style="border-color:var(--truth)"></i>the real drone</span><span><i class="ring" style="border-color:var(--alarm)"></i>points</span><span><i class="dot" style="background:#257de0"></i>confirmed track</span></div>
+      <div class="kpis" id="tKpis_cfar"></div>
+      <canvas id="cvTrkRange_cfar" style="margin-top:10px"></canvas><canvas id="cvTrkSpeed_cfar" style="margin-top:8px"></canvas>
+      <div class="legend small" style="margin-top:6px"><span><i class="dot" style="background:var(--cfar)"></i>detector points</span><span><i class="dot" style="background:#257de0"></i>tracker</span><span><i class="dot" style="background:#111"></i>true drone (dashed)</span></div>
+    </section>
+    <section class="panel p-ai" style="padding-top:10px">
+      <h3><span class="tag ai">Our AI</span> detector points &rarr; tracker</h3>
+      <canvas id="cvTrkMap_ai"></canvas>
+      <div class="legend small" style="margin-top:6px"><span><i class="ring" style="border-color:var(--truth)"></i>the real drone</span><span><i class="ring" style="border-color:var(--alarm)"></i>points</span><span><i class="dot" style="background:#257de0"></i>confirmed track</span></div>
+      <div class="kpis" id="tKpis_ai"></div>
+      <canvas id="cvTrkRange_ai" style="margin-top:10px"></canvas><canvas id="cvTrkSpeed_ai" style="margin-top:8px"></canvas>
+      <div class="legend small" style="margin-top:6px"><span><i class="dot" style="background:var(--ai)"></i>detector points</span><span><i class="dot" style="background:#257de0"></i>tracker</span><span><i class="dot" style="background:#111"></i>true drone (dashed)</span></div>
+    </section>
+  </div>
+  <div class="vbox panel" style="margin:12px 0 0;padding:10px 16px" id="tVerdict"></div>
+  <h3 style="margin-top:16px">30 simulated flights of 30 s</h3>
+  <div id="trkTable"></div>
+</section>
+
+<section class="panel small muted">
+  Data: Real Doppler RAD-DAR (Universidad Politecnica de Madrid, CC BY 4.0). Uploaded images are only an approximation.
+</section>
+</main>
+
+<script>
+/*__ENGINE__*/
+const DATA = /*__DATA__*/null;
+window.onerror = (m, s, l, c) => { document.getElementById("errors").textContent += `Error: ${m} (line ${l})\n`; };
+
+// NR and ND (map size) come from engine.js
+const $ = id => document.getElementById(id);
+const COLORS = [[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]];       // viridis-like
+function colormap(t) {
+  t = Math.max(0, Math.min(1, t)) * (COLORS.length - 1); const i = Math.min(COLORS.length - 2, Math.floor(t)), f = t - i;
+  return COLORS[i].map((c, k) => Math.round(c + (COLORS[i + 1][k] - c) * f));
+}
+const VMIN = -5, VMAX = 30;
+function sigmoid(x) { return 1 / (1 + Math.exp(-x)); }
+
+let cur = null;                    // {map, truth, label, real, note}
+let cal = "normal";
+let cfar = null, ai = null;        // run state
+
+// ---------- drawing ----------
+function setup(cv, w, h) { const dpr = window.devicePixelRatio || 1; cv.width = w * dpr; cv.height = h * dpr; cv.style.width = w + "px"; cv.style.height = h + "px";
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingEnabled = false; return g; }
+function fitWidth(cv) { return Math.max(300, Math.min(cv.parentElement.clientWidth - 36, 1250)); }
+const PADL = 34, PADT = 4, PADB = 32;
+function panelGeom(id) { return geom({ parentElement: { clientWidth: $(id).clientWidth - 11 } }); }   // both panels share one cell size
+function geom(cv) { const W = fitWidth(cv), cell = Math.min(20, Math.floor((W - PADL) / ND)); return { cell, w: PADL + cell * ND, h: PADT + cell * NR + PADB }; }
+function drawGrid(g, geo, fn, alpha) {                       // fn(r,d) -> [r,g,b]
+  for (let r = 0; r < NR; r++) for (let d = 0; d < ND; d++) { const c = fn(r, d); g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+    g.fillRect(PADL + d * geo.cell, PADT + r * geo.cell, geo.cell, geo.cell); } }
+function axes(g, geo) {
+  g.fillStyle = "#aab3c0"; g.font = "11px Segoe UI, Arial"; g.textAlign = "right"; g.textBaseline = "middle";
+  for (let r = 0; r < NR; r += 2) g.fillText(r, PADL - 5, PADT + (r + .5) * geo.cell);
+  g.textAlign = "center"; g.textBaseline = "top";
+  for (let d = 0; d < ND; d += 10) g.fillText(d, PADL + (d + .5) * geo.cell, PADT + NR * geo.cell + 3);
+  g.save(); g.translate(8, PADT + NR * geo.cell / 2); g.rotate(-Math.PI / 2); g.textAlign = "center"; g.fillText("range", 0, 0); g.restore();
+  g.textAlign = "center"; g.fillText("Doppler (speed)", PADL + ND * geo.cell / 2, PADT + NR * geo.cell + 17);
+}
+function box(g, geo, r0, d0, r1, d1, color, lw) { g.strokeStyle = color; g.lineWidth = lw || 2;
+  g.strokeRect(PADL + d0 * geo.cell + 1, PADT + r0 * geo.cell + 1, (d1 - d0 + 1) * geo.cell - 2, (r1 - r0 + 1) * geo.cell - 2); }
+function ring(g, geo, r, d, color, lw) { g.strokeStyle = color; g.lineWidth = lw || 2.5; g.beginPath();
+  g.arc(PADL + (d + .5) * geo.cell, PADT + (r + .5) * geo.cell, geo.cell * 1.05, 0, 7); g.stroke(); }
+const mapColor = m => (r, d) => colormap((m[r * ND + d] - VMIN) / (VMAX - VMIN));
+
+function stripeCols(m) {                     // columns that are bright in (almost) every row: a static ground echo
+  const cols = [];
+  for (let d = 0; d < ND; d++) { const v = []; for (let r = 0; r < NR; r++) v.push(m[r * ND + d]); if (Engine.median(v) > 12) cols.push(d); }
+  return cols;
+}
+function eraseStripe(m) {                    // copy the nearest clean column (8 columns over) onto each stripe column
+  const out = Float32Array.from(m), cols = stripeCols(m);
+  for (const c of cols) { let src = (c + 8) % ND; while (cols.includes(src)) src = (src + 1) % ND; for (let r = 0; r < NR; r++) out[r * ND + c] = m[r * ND + src]; }
+  return out;
+}
+function drawInput() {
+  const cv = $("cvIn"), geo = geom(cv), g = setup(cv, geo.w, geo.h);
+  drawGrid(g, geo, mapColor(cur.map)); axes(g, geo);
+  for (const t of (cur.truth || [])) ring(g, geo, t.r, t.d, "#35d07f", 3);
+  if (cur.kind === "echo" && !cur.erased) { const cols = stripeCols(cur.map); if (cols.length) {
+    g.setLineDash([6, 4]); box(g, geo, 0, cols[0], NR - 1, cols[cols.length - 1], "#ff9f0a", 2.5); g.setLineDash([]);
+    g.fillStyle = "#ff9f0a"; g.font = "bold 12px Segoe UI, Arial"; g.textAlign = "left"; g.textBaseline = "top";
+    g.fillText("ground echo", PADL + (cols[cols.length - 1] + 1.5) * geo.cell, PADT + 3); } }
+}
+
+// ---------- CFAR panel ----------
+const cState = { i: 0, playing: false, timer: null, selected: null };
+function cfarSpeed() { return Math.round(Math.pow(10, 0.5 + 3 * $("cSpeed").value / 100)); }      // cells per second: 3 .. 3000
+function cfarDraw() {
+  const cv = $("cvCfar"), geo = panelGeom("cfarCard"), g = setup(cv, geo.w, geo.h);
+  const m = cur.map, thr = cfar.thr, n = cState.i;
+  drawGrid(g, geo, (r, d) => { const k = r * ND + d, c = colormap((m[k] - VMIN) / (VMAX - VMIN)); return k < n || cState.done ? c : c.map(v => Math.round(v * .28)); });
+  axes(g, geo);
+  const pr = cState.selected != null ? cState.selected : (n < NR * ND ? n : null);
+  const shown = Math.min(n, NR * ND);
+  for (let k = 0; k < shown; k++) if (cfar.scores[k] > thr) { const r = (k / ND) | 0, d = k % ND; g.fillStyle = "rgba(255,59,48,.35)"; g.fillRect(PADL + d * geo.cell, PADT + r * geo.cell, geo.cell, geo.cell); box(g, geo, r, d, r, d, "#ff3b30", 1.5); }
+  if (pr != null && !(cState.done && cState.selected == null)) {
+    const r = (pr / ND) | 0, d = pr % ND, tr = Engine.CFAR_TRAIN[0], gr = Engine.CFAR_GUARD;
+    const r0 = Math.max(0, r - tr), r1 = Math.min(NR - 1, r + tr);
+    g.fillStyle = "rgba(0,200,255,.30)"; g.fillRect(PADL, PADT + r0 * geo.cell, geo.cell * ND, (r1 - r0 + 1) * geo.cell);
+    g.fillStyle = "rgba(255,123,114,.55)";
+    for (let k = -gr[1]; k <= gr[1]; k++) for (let rr = Math.max(0, r - gr[0]); rr <= Math.min(NR - 1, r + gr[0]); rr++) {
+      const dd = ((d + k) % ND + ND) % ND; g.fillRect(PADL + dd * geo.cell, PADT + rr * geo.cell, geo.cell, geo.cell); }
+    box(g, geo, r, d, r, d, "#ffe600", 2.5);
+  }
+  if (cState.done) for (const t of (cur.truth || [])) ring(g, geo, t.r, t.d, "#35d07f", 2.5);
+  if (cState.done) for (const det of cfar.dets) { g.strokeStyle = "#ff3b30"; g.lineWidth = 2.5; g.beginPath(); g.arc(PADL + (det.d + .5) * geo.cell, PADT + (det.r + .5) * geo.cell, geo.cell * 1.7, 0, 7); g.stroke(); }
+}
+function cfarExplain(k) {
+  const r = (k / ND) | 0, d = k % ND, p = cfar.power, c = Engine.cfarCell(p, r, d);
+  const own = cur.map[k], around = 10 * Math.log10(c.mean), ratio = 10 * Math.log10(cfar.scores[k]), need = 10 * Math.log10(cfar.thr), hit = cfar.scores[k] > cfar.thr;
+  $("cfarText").innerHTML = `Pixel (${r}, ${d}): <b>${own.toFixed(1)} dB</b>, surroundings <b>${around.toFixed(1)} dB</b><br>` +
+    (hit ? `<b class="yes">${ratio.toFixed(1)} &gt; ${need.toFixed(1)} dB: flagged</b>` : `<b class="no">${ratio.toFixed(1)} &lt; ${need.toFixed(1)} dB: not flagged</b>`);
+}
+function cfarTick() {
+  cState.acc = (cState.acc || 0) + cfarSpeed() / 30; const step = Math.floor(cState.acc); cState.acc -= step;
+  if (step === 0) return;
+  cState.i = Math.min(NR * ND, cState.i + step);
+  if (cState.i >= NR * ND) return cfarFinish();
+  if (cState.selected == null) cfarExplain(cState.i);
+  cfarDraw();
+}
+function cfarStart() { clearInterval(cState.timer); cState.playing = true; $("cPlay").textContent = "Pause"; cState.timer = setInterval(cfarTick, 33); }
+function cfarPause() { clearInterval(cState.timer); cState.playing = false; $("cPlay").textContent = "Play"; }
+function cfarFinish() {
+  clearInterval(cState.timer); cState.playing = false; cState.i = NR * ND; cState.done = true; $("cPlay").textContent = "Play"; cState.selected = null;
+  cfarDraw(); cfar.finished = true;
+  const f = cfar.judged;
+  $("cfarText").innerHTML = `<b>Done.</b> ${cfar.dets.length} flagged` + (f ? `: <b>${f.found.filter(Boolean).length} of ${cur.truth.length}</b> found, <b>${f.falseAlarms.length}</b> false alarm${f.falseAlarms.length === 1 ? "" : "s"}` : "");
+  showResults();
+}
+
+// ---------- AI panel ----------
+const STAGES = [
+  { key: "input", title: "1. Input map", text: "", C: 1, H: 12, W: 64 },
+  { key: "d1", title: "2. 16 filters", text: "", C: 16, H: 12, W: 64 },
+  { key: "d2", title: "3. Shrunk 2x", text: "", C: 32, H: 6, W: 32 },
+  { key: "d3", title: "4. Shrunk 4x", text: "", C: 64, H: 3, W: 16 },
+  { key: "u2", title: "5. Growing back", text: "", C: 32, H: 6, W: 32 },
+  { key: "u1", title: "6. Full size", text: "", C: 16, H: 12, W: 64 },
+  { key: "out", title: "7. Drone probability per pixel", text: "", C: 1, H: 11, W: 61 },
+];
+function buildStages() {
+  $("stages").innerHTML = STAGES.map((s, i) => `<div class="stage" id="st${i}"><div class="sh"><b>${s.title}</b><span class="muted">${s.text}</span></div><canvas id="stc${i}"></canvas></div>`).join("");
+}
+function drawTiles(cv, data, S) {
+  const avail = Math.max(300, cv.parentElement.clientWidth || 600), gap = 3;
+  let scale = 1, cols = 1;
+  for (let sc = 16; sc >= 1; sc--) { const cc = Math.max(1, Math.min(S.C, Math.floor((avail + gap) / (S.W * sc + gap))));
+    if (Math.ceil(S.C / cc) * (S.H * sc + gap) - gap <= 130 || sc === 1) { scale = sc; cols = cc; break; } }
+  const rows = Math.ceil(S.C / cols), w = cols * (S.W * scale + gap) - gap, h = rows * (S.H * scale + gap) - gap;
+  const g = setup(cv, w, h);
+  for (let c = 0; c < S.C; c++) {
+    let mx = 1e-6; for (let i = 0; i < S.H * S.W; i++) mx = Math.max(mx, data[c * S.H * S.W + i]);
+    const ox = (c % cols) * (S.W * scale + gap), oy = Math.floor(c / cols) * (S.H * scale + gap);
+    for (let r = 0; r < S.H; r++) for (let d = 0; d < S.W; d++) { const col = colormap(data[c * S.H * S.W + r * S.W + d] / mx);
+      g.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`; g.fillRect(ox + d * scale, oy + r * scale, scale, scale); }
+  }
+}
+function drawStage(i) {
+  const S = STAGES[i], cv = $("stc" + i);
+  if (S.key === "out") {
+    const geo = panelGeom("aiCard"), g = setup(cv, geo.w, geo.h), thr = sigmoid(ai.thr);
+    drawGrid(g, geo, (r, d) => colormap(sigmoid(ai.logits[r * ND + d]))); axes(g, geo);
+    if (ai.finished) {
+      for (const t of (cur.truth || [])) ring(g, geo, t.r, t.d, "#35d07f", 2.5);
+      for (const det of ai.dets) { g.strokeStyle = "#ff3b30"; g.lineWidth = 2.5; g.beginPath(); g.arc(PADL + (det.d + .5) * geo.cell, PADT + (det.r + .5) * geo.cell, geo.cell * 1.7, 0, 7); g.stroke(); }
+    }
+  } else if (S.key === "input") drawTiles(cv, ai.taps.input, S);
+  else drawTiles(cv, ai.taps[S.key], S);
+}
+const aState = { i: -1, timer: null };
+function aiShow(upTo) {
+  STAGES.forEach((s, i) => { const el = $("st" + i); el.classList.toggle("on", i <= upTo); el.classList.toggle("now", i === upTo && upTo < STAGES.length - 1); if (i <= upTo) drawStage(i); });
+}
+function aiPlay() {
+  clearInterval(aState.timer); aState.i = -1; ai.finished = false; aiShow(-1);
+  aState.timer = setInterval(() => { aState.i++; if (aState.i >= STAGES.length - 1) { clearInterval(aState.timer); return aiFinish(); } aiShow(aState.i); }, 1100);
+}
+function aiFinish() { clearInterval(aState.timer); aState.i = STAGES.length - 1; ai.finished = true; aiShow(STAGES.length - 1); showResults(); }
+
+// ---------- running ----------
+function runBoth() {
+  cal = document.querySelector("input[name=cal]:checked").value;
+  const thr = DATA.thresholds[cal];
+  const map = cur.map;
+  const power = Engine.toPower(map);
+  const cs = Engine.cfarScores(map), as = Engine.unetForward(DATA.weights, map, true);
+  const tC = Engine.timeIt(() => Engine.cfarScores(map), 25), tA = Engine.timeIt(() => Engine.unetForward(DATA.weights, map, false), 7);
+  const cd = Engine.detections(cs, thr.cfar), ad = Engine.detections(as.logits, thr.ai);
+  const has = cur.truth !== null;
+  cfar = { scores: cs, power, thr: thr.cfar, dets: cd, ms: tC, judged: has ? Engine.judge(cd, cur.truth) : null, finished: false };
+  ai = { logits: as.logits, taps: as.taps, thr: thr.ai, dets: ad, ms: tA, judged: has ? Engine.judge(ad, cur.truth) : null, finished: false };
+  $("cfarRes").innerHTML = ""; $("aiRes").innerHTML = ""; $("verdict").innerHTML = ""; $("resultCard").style.display = "none";
+  cState.i = 0; cState.done = false; cState.selected = null; cfarExplain(0); cfarDraw(); cfarStart();
+  aiPlay();
+}
+function showResults() {
+  if (!cfar || !ai) return;
+  const n = (cur.truth || []).length;
+  const card = (name, cls, o) => {
+    const f = o.judged;
+    return `<table>` +
+      (f ? `<tr><td>Drones found</td><td><b class="${f.found.every(Boolean) ? "ok" : "bad"}">${f.found.filter(Boolean).length} of ${n}</b></td></tr><tr><td>False alarms</td><td><b class="${f.falseAlarms.length ? "bad" : "ok"}">${f.falseAlarms.length}</b></td></tr>` : `<tr><td>Groups of pixels flagged</td><td><b>${o.dets.length}</b></td></tr>`) +
+      `<tr><td>Time on this map</td><td><b>${o.ms.toFixed(1)} ms</b></td></tr></table>`;
+  };
+  if (cfar.finished) $("cfarRes").innerHTML = card("CFAR", "cfar", cfar);
+  if (ai.finished) $("aiRes").innerHTML = card("Our AI", "ai", ai);
+  if (!cfar.finished || !ai.finished) return;
+  $("resultCard").style.display = "block";
+  const ratio = ai.ms / cfar.ms, tile = (big, small, cls) => `<div class="fact ${cls || ""}"><b>${big}</b><span>${small}</span></div>`;
+  let first = tile("-", "no truth for this image");
+  if (cfar.judged) {
+    const fc = cfar.judged.found.filter(Boolean).length, fa = ai.judged.found.filter(Boolean).length, ac = cfar.judged.falseAlarms.length, aa = ai.judged.falseAlarms.length;
+    const win = fa !== fc ? (fa > fc ? "AI finds it" : "CFAR finds it") : aa !== ac ? (aa < ac ? "AI: fewer false alarms" : "CFAR: fewer false alarms") : "Tie";
+    first = tile(win, `CFAR ${fc}/${n} found, ${ac} false &middot; AI ${fa}/${n} found, ${aa} false`, fa === fc && aa === ac ? "" : (fa > fc || (fa === fc && aa < ac) ? "hl" : "hl c"));
+  }
+  $("verdict").innerHTML = first + tile(`${cfar.ms.toFixed(1)} ms`, "CFAR time", "c") + tile(`${ai.ms.toFixed(1)} ms`, "AI time", "hl");
+  if (cur.kind) showStory();
+}
+function showStory() {
+  const t = cur.truth[0], S = DATA.stats, f1 = x => x.toFixed(1), pc = (a, n) => Math.round(100 * a / n) + "%";
+  let mx = 0; for (let r = Math.max(0, t.r - 1); r <= Math.min(NR - 1, t.r + 1); r++) for (let k = -1; k <= 1; k++) mx = Math.max(mx, cfar.scores[r * ND + ((t.d + k) % ND + ND) % ND]);
+  let lg = -1e9; for (let r = Math.max(0, t.r - 1); r <= Math.min(NR - 1, t.r + 1); r++) for (let k = -1; k <= 1; k++) lg = Math.max(lg, ai.logits[r * ND + ((t.d + k) % ND + ND) % ND]);
+  const ratio = 10 * Math.log10(mx), need = 10 * Math.log10(cfar.thr), around = 10 * Math.log10(Engine.cfarCell(cfar.power, t.r, t.d).mean);
+  const conf = Math.round(100 * sigmoid(lg)), aiNeed = Math.round(100 * sigmoid(ai.thr));
+  const cf = cfar.judged.found[0], af = ai.judged.found[0], N = S.normal, E = S.echo;
+  const tile = (big, small, cls) => `<div class="fact ${cls || ""}"><b>${big}</b><span>${small}</span></div>`;
+  const res = ok => ok ? "finds it" : "misses it";
+  let h = tile(`${f1(ratio)} dB`, `CFAR signal over surroundings (needs ${f1(need)}): ${res(cf)}`, "c") + tile(`${conf}%`, `AI confidence (needs ${aiNeed}%): ${res(af)}`, "hl");
+  if (cur.kind === "both") h += tile(pc(N.both, N.n), "of normal maps: both find it");
+  else if (cur.kind === "cfar_only") h += tile(pc(N.only_cfar, N.n), `of normal maps: only CFAR (only AI: ${pc(N.only_ai, N.n)})`);
+  else if (cur.kind === "echo" && !cur.erased) h += tile(`${f1(around)} dB`, "surroundings at the drone (normal: " + f1(S.typical_surroundings_db) + ")") + tile(pc(E.only_ai, E.n), "of this recording: only the AI") + tile(`${S.echo_rescue.recovered}/${S.echo_rescue.n}`, "CFAR recovers when the stripe is erased");
+  else h += tile(`${f1(around)} dB`, "surroundings with the stripe erased");
+  $("storyBody").className = "facts"; $("storyBody").innerHTML = h;
+}
+
+// ---------- samples, upload, save ----------
+function setMap(map, truth, label, real, note, kind) {
+  cur = { map: Float32Array.from(map), orig: Float32Array.from(map), truth, label, real, note, kind: kind || null, erased: false };
+  $('story').style.display = kind ? 'block' : 'none'; $('storyTitle').textContent = label;
+  $('storyBody').innerHTML = ''; $('erase').style.display = kind === 'echo' ? '' : 'none'; $('restore').style.display = 'none';
+  document.querySelectorAll('button.scn').forEach(b => b.classList.toggle('sel', !!kind && b.dataset.kind === kind));
+  $("mapTitle").textContent = label;
+  drawInput(); $("cfarText").textContent = "Press Run both detectors."; cfar = ai = null; clearInterval(cState.timer); clearInterval(aState.timer);
+  $("resultCard").style.display = "none";
+  const g = setup($("cvCfar"), panelGeom("cfarCard").w, panelGeom("cfarCard").h);
+  drawGrid(g, panelGeom("cfarCard"), mapColor(cur.map)); axes(g, panelGeom("cfarCard"));
+  buildStages();
+}
+function chooseSample(i) { const s = DATA.samples[i]; setMap(s.map, s.truth, s.label, s.real, s.note + (s.real ? " (recording " + s.session + ")" : "")); $("sample").value = i; }
+function chooseScenario(i, run) { const s = DATA.scenarios[i]; setMap(s.map, s.truth, s.label, s.real, s.note + " (recording " + s.session + ")", s.kind); $("sample").value = ""; if (run !== false) runBoth(); }
+function eraseNow(on) {
+  cur.erased = on; cur.map = on ? eraseStripe(cur.orig) : Float32Array.from(cur.orig);
+  $("storyTitle").textContent = cur.label + (on ? " (stripe erased)" : ""); $("erase").style.display = on ? "none" : ""; $("restore").style.display = on ? "" : "none";
+  drawInput(); runBoth();
+}
+function readImage(file) {
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement("canvas"); c.width = ND; c.height = NR; const g = c.getContext("2d"); g.imageSmoothingEnabled = true; g.drawImage(img, 0, 0, ND, NR);
+    const px = g.getImageData(0, 0, ND, NR).data, v = new Float32Array(NR * ND);
+    for (let i = 0; i < NR * ND; i++) v[i] = (0.299 * px[4 * i] + 0.587 * px[4 * i + 1] + 0.114 * px[4 * i + 2]) / 255 * 30;
+    const md = Engine.median(Array.from(v)); for (let i = 0; i < v.length; i++) v[i] -= md;
+    setMap(v, null, "Uploaded image: " + file.name, false, "Shrunk to 61 x 11 pixels, brightness mapped to 0-30 dB. No truth is known, so detections cannot be scored.");
+    $("sample").value = "";
+  };
+  img.src = URL.createObjectURL(file);
+}
+function saveImage() {
+  const c = document.createElement("canvas"), s = 12; c.width = ND * s; c.height = NR * s; const g = c.getContext("2d");
+  for (let r = 0; r < NR; r++) for (let d = 0; d < ND; d++) { const v = Math.max(0, Math.min(255, Math.round(cur.map[r * ND + d] / 30 * 255))); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(d * s, r * s, s, s); }
+  const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = "radar_map.png"; a.click();
+}
+
+// ---------- benchmark ----------
+function benchHTML() {
+  const B = DATA.benchmark[cal], cnt = DATA.counts;
+  const rows = [["normal", `Normal recordings (${cnt.normal} maps)`], ["clutter", `Recording with strong ground echoes (${cnt.clutter} maps)`], ["all", `All real test maps (${cnt.real_test_maps})`]];
+  return `<table><tr><th>Real test maps</th><th>Drones found</th><th>False pixels per map</th></tr>` + rows.map(([k, t]) => {
+    const c = B[k].cfar, a = B[k].ai, bar = (v, col) => `<div class="track"><span class="bar" style="width:${(v * 100).toFixed(1)}%;background:${col}"></span></div>`;
+    return `<tr><td>${t}</td><td><div class="barwrap"><span class="tag cfar">CFAR</span>${bar(c.found, "var(--cfar)")}<b>${(c.found * 100).toFixed(1)}%</b></div><div class="barwrap"><span class="tag ai">AI</span>${bar(a.found, "var(--ai)")}<b>${(a.found * 100).toFixed(1)}%</b></div></td>` +
+      `<td>CFAR <b>${c.false_pixels_per_map.toFixed(2)}</b><br>AI <b>${a.false_pixels_per_map.toFixed(2)}</b></td></tr>`; }).join("") + `</table>`;
+}
+function casesHTML() {
+  const S = DATA.stats, row = (t, c) => `<tr><td>${t} (${c.n} maps)</td>` + [["both", "ok"], ["only_ai", "ok"], ["only_cfar", ""], ["neither", ""]].map(([k]) => `<td><b>${c[k]}</b> (${Math.round(100 * c[k] / c.n)}%)</td>`).join("") + `</tr>`;
+  return `<h3 style="margin-top:14px">How often each case happens</h3><table><tr><th>Recording</th><th>Both find it</th><th>Only the AI finds it</th><th>Only CFAR finds it</th><th>Neither</th></tr>` +
+    row("Normal recordings", S.normal) + row("Recording with strong ground echoes", S.echo) + `</table>`;
+}
+function renderBench() { $("bench").innerHTML = benchHTML() + casesHTML(); }
+function liveCheck() {
+  const thr = DATA.thresholds[cal], pool = DATA.pool, btn = $("live"); btn.disabled = true;
+  const acc = { real: { n: 0, c: 0, a: 0, fc: 0, fa: 0 }, sim: { n: 0, c: 0, a: 0, fc: 0, fa: 0 } }; let tC = 0, tA = 0, i = 0;
+  (function next() {
+    for (let k = 0; k < 4 && i < pool.length; k++, i++) {
+      const p = pool[i], m = Float32Array.from(p.map), b = p.real ? acc.real : acc.sim;
+      let t0 = performance.now(); const cs = Engine.cfarScores(m); tC += performance.now() - t0;
+      t0 = performance.now(); const lg = Engine.unetForward(DATA.weights, m, false).logits; tA += performance.now() - t0;
+      const jc = Engine.judge(Engine.detections(cs, thr.cfar), p.truth), ja = Engine.judge(Engine.detections(lg, thr.ai), p.truth);
+      b.n += p.truth.length; b.c += jc.found.filter(Boolean).length; b.a += ja.found.filter(Boolean).length; b.fc += jc.falseAlarms.length; b.fa += ja.falseAlarms.length;
+    }
+    $("liveText").textContent = `${i} of ${pool.length} maps...`;
+    if (i < pool.length) return setTimeout(next, 0);
+    const f = (x, n) => (100 * x / n).toFixed(0) + "%";
+    $("liveText").innerHTML = `Done (${pool.length} maps, measured here). <b>Real maps</b> (${acc.real.n} drones): CFAR found ${f(acc.real.c, acc.real.n)} with ${acc.real.fc} false alarms, AI found ${f(acc.real.a, acc.real.n)} with ${acc.real.fa}. ` +
+      `<b>Simulated</b> (${acc.sim.n} drones): CFAR ${f(acc.sim.c, acc.sim.n)} / ${acc.sim.fc} false alarms, AI ${f(acc.sim.a, acc.sim.n)} / ${acc.sim.fa}. ` +
+      `<b>Time per map:</b> CFAR ${(tC / pool.length).toFixed(1)} ms, AI ${(tA / pool.length).toFixed(1)} ms.`;
+    btn.disabled = false;
+  })();
+}
+
+// ---------- wiring ----------
+// ---------- tracking over time ----------
+const TRK_COL = { cfar: "#e8871a", ai: "#0e9f6e" }, BLUE = "#257de0", WARM = 25, DETS = ["cfar", "ai"];
+let trk = null;
+const trkIsDrone = (x, t) => Math.abs(x[0] - t.range) < 1.5 * Engine.RANGE_CELL_M && Math.abs(x[1] - t.speed) < 3 * Engine.SPEED_CELL_MPS;
+function trkReset() {
+  clearTimeout(trk && trk.timer);
+  const snr = document.querySelector("#tSnr .sel").dataset.v, F = DATA.flights[snr];
+  const run = det => ({ det, tracker: new Engine.Tracker(), pts: [], tracks: [], n: 0, ptsOk: 0, trkOk: 0, ever: new Set(), drone: new Set(), err: [] });
+  trk = { snr, F, maps: F.maps.map(m => Float32Array.from(m.flat())), i: 0, playing: false, timer: null, R: { cfar: run("cfar"), ai: run("ai") } };
+  $("tPlay").textContent = "Play"; trkDraw();
+}
+function trkStep() {                                                    // one map for BOTH detectors: detect, then track
+  const i = trk.i, m = trk.maps[i], t = { range: trk.F.range[i], speed: trk.F.speed[i] };
+  for (const det of DETS) {
+    const r = trk.R[det];
+    const pts = det === "cfar" ? Engine.findPoints(Engine.cfarScores(m), DATA.track_cfar_thr) : Engine.findPoints(Engine.unetForward(DATA.weights, m, false).logits, DATA.thresholds.normal.ai);
+    const states = r.tracker.update(pts, Engine.DT).map(c => ({ number: c.number, x: c.x.slice() }));
+    r.pts.push(pts); r.tracks.push(states);
+    for (const c of states) { r.ever.add(c.number); if (trkIsDrone(c.x, t)) r.drone.add(c.number); }
+    if (i >= WARM) { r.n++; r.ptsOk += pts.some(p => trkIsDrone(Engine.toMeas(p), t)); const good = states.filter(c => trkIsDrone(c.x, t));
+      r.trkOk += good.length > 0; if (good.length) r.err.push(Math.min(...good.map(c => Math.abs(c.x[0] - t.range)))); }
+  }
+  trk.i++;
+}
+function trkDrawOne(det) {
+  const r = trk.R[det], i = Math.min(trk.i, trk.maps.length) - 1, F = trk.F, now = Math.max(i, 0), last = i >= 0;
+  const cv = $("cvTrkMap_" + det), geo = geom({ parentElement: { clientWidth: cv.parentElement.clientWidth } }), g = setup(cv, geo.w, geo.h);
+  drawGrid(g, geo, mapColor(trk.maps[now])); axes(g, geo);
+  const cellOf = (range, speed) => [range / Engine.RANGE_CELL_M, ((Math.round(-speed / Engine.SPEED_CELL_MPS) % ND) + ND) % ND];
+  const [tr, td] = cellOf(F.range[now], F.speed[now]); ring(g, geo, Math.round(tr), td, "#35d07f", 3);
+  if (last) {
+    for (const p of r.pts[i]) ring(g, geo, p.r, p.d, "#ff3b30", 2);
+    for (const c of r.tracks[i]) { const [rr, d] = cellOf(c.x[0], c.x[1]), row = Math.max(0, Math.min(NR - 1, Math.round(rr))); g.strokeStyle = BLUE; g.lineWidth = 3;
+      g.strokeRect(PADL + d * geo.cell - 2, PADT + row * geo.cell - 2, geo.cell + 4, geo.cell + 4);
+      g.fillStyle = BLUE; g.font = "bold 12px Segoe UI, Arial"; g.textAlign = "left"; g.textBaseline = "bottom"; g.fillText("track " + c.number, PADL + (d + 1.4) * geo.cell, PADT + row * geo.cell); }
+  }
+  const plot = (id, truth, col, label, lo, hi) => {
+    const c = $(id), w = Math.max(320, c.parentElement.clientWidth - 4), h = 170, g2 = setup(c, w, h), L = 46, T = 8, B = 26, W = w - L - 8, H = h - T - B, N = truth.length;
+    const X = k => L + k / (N - 1) * W, Y = v => T + (1 - (v - lo) / (hi - lo)) * H;
+    g2.fillStyle = "#fff"; g2.fillRect(0, 0, w, h); g2.strokeStyle = "#e3e8ee"; g2.fillStyle = "#566275"; g2.font = "11px Segoe UI, Arial"; g2.lineWidth = 1;
+    g2.textAlign = "right"; g2.textBaseline = "middle";
+    for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, y = Y(v); g2.beginPath(); g2.moveTo(L, y); g2.lineTo(L + W, y); g2.stroke(); g2.fillText(v.toFixed(1), L - 5, y); }
+    g2.textAlign = "center"; g2.textBaseline = "top"; for (let t = 0; t <= 30; t += 5) g2.fillText(t + " s", X(t / Engine.DT), T + H + 5);
+    g2.save(); g2.translate(10, T + H / 2); g2.rotate(-Math.PI / 2); g2.textBaseline = "top"; g2.fillText(label, 0, 0); g2.restore();
+    g2.setLineDash([5, 4]); g2.strokeStyle = "#111"; g2.lineWidth = 1.6; g2.beginPath(); truth.forEach((v, k) => k ? g2.lineTo(X(k), Y(v)) : g2.moveTo(X(k), Y(v))); g2.stroke(); g2.setLineDash([]);
+    for (let k = 0; k <= i; k++) for (const p of r.pts[k]) { g2.fillStyle = TRK_COL[det]; g2.globalAlpha = .75; g2.beginPath(); g2.arc(X(k), Y(Engine.toMeas(p)[col]), 3.2, 0, 7); g2.fill(); }
+    g2.globalAlpha = 1; g2.strokeStyle = BLUE; g2.lineWidth = 2.8;
+    for (const n of r.ever) { g2.beginPath(); let pen = false; for (let k = 0; k <= i; k++) { const c = r.tracks[k].find(q => q.number === n);
+      if (c) { pen ? g2.lineTo(X(k), Y(c.x[col])) : g2.moveTo(X(k), Y(c.x[col])); pen = true; } else pen = false; } g2.stroke(); }
+    if (last) { g2.strokeStyle = "#99a4b3"; g2.lineWidth = 1; g2.beginPath(); g2.moveTo(X(i), T); g2.lineTo(X(i), T + H); g2.stroke(); }
+  };
+  plot("cvTrkRange_" + det, F.range, 0, "range (m)", 0, 10); plot("cvTrkSpeed_" + det, F.speed, 1, "speed (m/s)", -1.2, 1.2);
+  const done = trk.i >= trk.maps.length, pc = (a, n) => n ? Math.round(1000 * a / n) / 10 + "%" : "-";
+  $("tKpis_" + det).innerHTML = `<div class="kpi"><b>${last ? (i * Engine.DT).toFixed(1) : "0.0"} s</b><span>map ${last ? i + 1 : 0} of ${trk.maps.length}</span></div>` +
+    `<div class="kpi"><b>${last ? r.pts[i].length : 0}</b><span>points in this map</span></div>` +
+    `<div class="kpi"><b>${pc(r.ptsOk, r.n)}</b><span>detector found the drone</span></div>` +
+    `<div class="kpi"><b class="trkblue">${pc(r.trkOk, r.n)}</b><span>tracker had the drone</span></div>` +
+    `<div class="kpi"><b>${[...r.ever].filter(n => !r.drone.has(n)).length}</b><span>false tracks${done ? "" : " so far"}</span></div>` +
+    (r.err.length ? `<div class="kpi"><b>${Math.round(100 * Math.sqrt(r.err.reduce((a, e) => a + e * e, 0) / r.err.length))} cm</b><span>tracker range error</span></div>` : "");
+}
+function trkDraw() {
+  for (const det of DETS) trkDrawOne(det);
+  const c = trk.R.cfar, a = trk.R.ai, done = trk.i >= trk.maps.length, fmt = x => x.n ? (100 * x.trkOk / x.n).toFixed(1) + "%" : "-";
+  const fc = [...c.ever].filter(n => !c.drone.has(n)).length, fa = [...a.ever].filter(n => !a.drone.has(n)).length;
+  if (!c.n) { $("tVerdict").innerHTML = '<span class="muted">Press Play.</span>'; return; }
+  const diff = 100 * (a.trkOk - c.trkOk) / a.n, lead = Math.abs(diff) < 0.5 ? "They are level" : (diff > 0 ? "<b>The AI-fed tracker</b> has the drone more often" : "<b>The CFAR-fed tracker</b> has the drone more often");
+  $("tVerdict").innerHTML = `<b>${done ? "Result" : "So far"}:</b> tracker had the drone in <b>${fmt(c)}</b> of maps with CFAR points and <b>${fmt(a)}</b> with the AI's; false tracks ${fc} against ${fa}. ${lead}${Math.abs(diff) < 0.5 ? "" : " (" + Math.abs(diff).toFixed(1) + " points)"}.`;
+}
+function trkLoop() {
+  if (!trk.playing) return;
+  if (trk.i >= trk.maps.length) { trk.playing = false; $("tPlay").textContent = "Play"; return; }
+  const t0 = performance.now(); trkStep(); trkDraw();
+  trk.timer = setTimeout(trkLoop, Math.max(0, 200 / +$("tSpeed").value - (performance.now() - t0)));
+}
+function trkFinish() {
+  trk.playing = false; clearTimeout(trk.timer); $("tPlay").textContent = "Play"; const total = trk.maps.length;
+  const chunk = () => { if (trk.playing) return; for (let k = 0; k < 4 && trk.i < total; k++) trkStep();
+    trkDraw(); if (trk.i < total) trk.timer = setTimeout(chunk, 0); };
+  chunk();
+}
+function trkSeg(id) { document.querySelectorAll("#" + id + " button").forEach(b => b.onclick = () => { document.querySelectorAll("#" + id + " button").forEach(x => x.classList.remove("sel")); b.classList.add("sel"); trkReset(); }); }
+function trkTable() {
+  const row = r => `<tr><td>${r.snr} dB</td><td><span class="tag ${r.detector}">${r.detector === "ai" ? "Our AI" : "CFAR"}</span></td><td>${(100 * r.points).toFixed(1)}%</td><td><b class="trkblue">${(100 * r.tracker).toFixed(1)}%</b></td><td>${r.false_tracks.toFixed(2)}</td></tr>`;
+  $("trkTable").innerHTML = `<table><tr><th>Signal</th><th>Points from</th><th>Detector finds the drone</th><th>Tracker follows it</th><th>False tracks per 30 s</th></tr>` + DATA.track_table.map(row).join("") + `</table>`;
+}
+function init() {
+  const SUB = { both: "a clear drone on a quiet map", echo: "a ground echo fools CFAR", cfar_only: "a close call for the AI" };
+  $("scnRow").innerHTML = DATA.scenarios.map((s, i) => `<button class="scn" data-kind="${s.kind}" data-i="${i}">${s.label}</button>`).join("");
+  document.querySelectorAll("button.scn").forEach(b => b.onclick = () => chooseScenario(+b.dataset.i));
+  $("erase").onclick = () => eraseNow(true); $("restore").onclick = () => eraseNow(false);
+  $("sample").innerHTML = '<option value="">(choose)</option>' + DATA.samples.map((s, i) => `<option value="${i}">${s.label}</option>`).join("");
+  $("sample").onchange = e => { if (e.target.value !== "") chooseSample(+e.target.value); };
+  $("rand").onclick = () => { const real = DATA.pool.filter(p => p.real), p = real[Math.floor(Math.random() * real.length)];
+    setMap(p.map, p.truth, "Random real test map", true, "Recording " + p.session + ". The truth was derived from the dataset."); $("sample").value = ""; };
+  $("upload").onchange = e => { if (e.target.files[0]) readImage(e.target.files[0]); e.target.value = ""; };
+  $("save").onclick = saveImage;
+  $("run").onclick = runBoth;
+  document.querySelectorAll("input[name=cal]").forEach(r => r.onchange = () => { cal = r.value; renderBench(); });
+  $("cPlay").onclick = () => { if (!cfar) return; if (cState.done) return; cState.playing ? cfarPause() : (cState.selected = null, cfarStart()); };
+  $("cStep").onclick = () => { if (!cfar || cState.done) return; cfarPause(); cState.selected = null; cState.i = Math.min(NR * ND, cState.i + 1); if (cState.i >= NR * ND) cfarFinish(); else { cfarExplain(cState.i); cfarDraw(); } };
+  $("cFinish").onclick = () => { if (cfar) cfarFinish(); };
+  $("cRestart").onclick = () => { if (!cfar) return; cState.i = 0; cState.done = false; cState.selected = null; cfar.finished = false; $("resultCard").style.display = "none"; $("cfarRes").innerHTML = ""; cfarExplain(0); cfarDraw(); cfarStart(); };
+  $("cvCfar").onclick = ev => { if (!cfar) return; const geo = panelGeom("cfarCard"), rect = $("cvCfar").getBoundingClientRect();
+    const d = Math.floor((ev.clientX - rect.left - PADL) / geo.cell), r = Math.floor((ev.clientY - rect.top - PADT) / geo.cell);
+    if (r < 0 || r >= NR || d < 0 || d >= ND) return; cfarPause(); cState.selected = r * ND + d; cfarExplain(cState.selected); cfarDraw(); };
+  $("aReplay").onclick = () => { if (ai) { ai.finished = false; $("resultCard").style.display = "none"; $("aiRes").innerHTML = ""; aiPlay(); } };
+  $("aFinish").onclick = () => { if (ai) aiFinish(); };
+  $("live").onclick = liveCheck;
+  trkSeg("tSnr"); trkTable(); trkReset();
+  $("tPlay").onclick = () => { if (trk.i >= trk.maps.length) trkReset(); trk.playing = !trk.playing; $("tPlay").textContent = trk.playing ? "Pause" : "Play"; if (trk.playing) trkLoop(); else clearTimeout(trk.timer); };
+  $("tRestart").onclick = trkReset; $("tFinish").onclick = trkFinish;
+  $("resultCard").style.display = "none";
+  chooseScenario(0, false); renderBench();
+  const q = new URLSearchParams(location.search);                       // ?scenario=1&finish=1 : used to take screenshots
+  if (q.has("sample")) chooseSample(+q.get("sample"));
+  if (q.has("scenario")) chooseScenario(+q.get("scenario"), false);
+  if (q.get("cal")) { document.querySelector(`input[name=cal][value=${q.get("cal")}]`).checked = true; }
+  if (q.has("run")) runBoth();
+  if (q.has("finish")) { runBoth(); cfarFinish(); aiFinish(); }
+  if (q.has("snr")) { document.querySelector(`#tSnr [data-v="${q.get("snr")}"]`).click(); }
+  if (q.has("tfinish")) trkFinish();
+  if (q.has("erase")) { eraseNow(true); cfarFinish(); aiFinish(); }
+  if (q.get("selftest") === "upload") {                                  // builds a test image, uploads it, runs both
+    const c = document.createElement("canvas"); c.width = 610; c.height = 110; const g = c.getContext("2d");
+    g.fillStyle = "#222"; g.fillRect(0, 0, 610, 110);
+    for (let i = 0; i < 400; i++) { g.fillStyle = `rgb(${40 + Math.random() * 40 | 0},${40 + Math.random() * 40 | 0},${40 + Math.random() * 40 | 0})`; g.fillRect(Math.random() * 610, Math.random() * 110, 10, 10); }
+    g.fillStyle = "#fff"; g.fillRect(300, 40, 10, 10);                  // one bright pixel-sized spot at range 4, Doppler 30
+    c.toBlob(b => { b.name = "test_upload.png"; readImage(b); setTimeout(() => { runBoth(); cfarFinish(); aiFinish(); document.title = "UPLOAD " + cfar.dets.map(d => d.r + "," + d.d) + " | " + ai.dets.map(d => d.r + "," + d.d); }, 600); });
+  }
+}
+window.addEventListener("load", init);
+window.addEventListener("resize", () => { if (cur) { drawInput(); if (cfar) cfarDraw(); } });
+</script>
+</body></html>
